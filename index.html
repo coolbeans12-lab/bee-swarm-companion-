@@ -1,0 +1,196 @@
+
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bee Swarm Companion</title>
+<style>
+:root {
+  --navy:#102f45;
+  --blue:#194d68;
+  --gold:#f5c542;
+  --pale:#eaf5fa;
+  --ink:#173447;
+}
+* { box-sizing:border-box; }
+body {
+  margin:0;
+  font-family:system-ui,-apple-system,sans-serif;
+  background:linear-gradient(145deg,#eaf5fa,#d5eaf4);
+  color:var(--ink);
+}
+header {
+  background:var(--navy);
+  color:white;
+  padding:25px 20px;
+  border-bottom:5px solid var(--gold);
+}
+.container { max-width:850px; margin:auto; }
+.brand { color:var(--gold); font-weight:900; letter-spacing:2px; }
+h1 { margin:12px 0 5px; font-size:29px; }
+.subtitle { color:#c5e0ed; font-size:13px; }
+main { padding:20px; }
+.card {
+  background:white;
+  border-radius:17px;
+  padding:19px;
+  margin-bottom:16px;
+  box-shadow:0 5px 18px #163b5012;
+}
+h2 { font-size:17px; margin:0 0 14px; }
+.stats {
+  display:grid;
+  grid-template-columns:repeat(2,1fr);
+  gap:12px;
+}
+.stat {
+  background:var(--navy);
+  color:white;
+  border-radius:13px;
+  padding:16px;
+}
+.stat small { color:#b9dce9; }
+.stat strong {
+  display:block;
+  color:var(--gold);
+  font-size:23px;
+  margin-top:5px;
+}
+input {
+  width:100%;
+  padding:12px;
+  border:1px solid #c8dce5;
+  border-radius:9px;
+  margin:7px 0 12px;
+  font:inherit;
+}
+button {
+  border:0;
+  border-radius:9px;
+  background:var(--blue);
+  color:white;
+  padding:12px 17px;
+  font-weight:700;
+  cursor:pointer;
+}
+button.gold { background:var(--gold); color:var(--navy); }
+button:active { transform:scale(.98); }
+.muted { color:#668092; font-size:13px; }
+.progress {
+  height:10px;
+  background:#e5eef2;
+  border-radius:20px;
+  overflow:hidden;
+}
+.progress div {
+  height:100%;
+  background:var(--gold);
+  width:0%;
+}
+footer {
+  text-align:center;
+  padding:20px;
+  color:#668092;
+  font-size:12px;
+}
+</style>
+</head>
+<body>
+<header>
+ <div class="container">
+  <div class="brand">🐝 BEE SWARM COMPANION</div>
+  <h1>Welcome, Faze_smallp8en!</h1>
+  <div class="subtitle">YOUR PERSONAL HIVE COMMAND CENTRE</div>
+ </div>
+</header>
+
+<main class="container">
+ <section class="card">
+  <h2>🍯 Your Bee Swarm Statistics</h2>
+  <div class="stats">
+   <div class="stat">
+    <small>Honey balance</small>
+    <strong id="honeyDisplay">Not entered</strong>
+   </div>
+   <div class="stat">
+    <small>Hive size</small>
+    <strong id="hiveDisplay">Not entered</strong>
+   </div>
+  </div>
+ </section>
+
+ <section class="card">
+  <h2>🐝 Update your hive information</h2>
+  <label for="honey">Honey balance</label>
+  <input id="honey" placeholder="Example: 3.7 billion">
+  <label for="hive">Number of bees</label>
+  <input id="hive" type="number" min="0" max="100" placeholder="Example: 50">
+  <button class="gold" onclick="saveStats()">Save statistics</button>
+  <p class="muted" id="saveMessage">Your entries are stored locally in this browser.</p>
+ </section>
+
+ <section class="card">
+  <h2>💙 Blue Hive Progress</h2>
+  <p class="muted">Your long-term Blue Hive journey.</p>
+  <div class="progress"><div style="width:0%"></div></div>
+  <p class="muted">Progress tracker coming soon!</p>
+ </section>
+
+ <section class="card">
+  <h2>⭐ Bee Collection</h2>
+  <p class="muted">Gifted bee tracking will be added in our next update.</p>
+ </section>
+
+ <section class="card">
+  <h2>🎄 Beesmas Quest Tracker</h2>
+  <p class="muted">We'll add quest tracking and activity recommendations here.</p>
+ </section>
+
+ <section class="card">
+  <h2>🔗 Roblox Account</h2>
+  <p><strong>Faze_smallp8en</strong></p>
+  <p class="muted">Roblox ID: 3230287050</p>
+  <p class="muted">Your account is identified, but no live game data is connected yet.</p>
+ </section>
+</main>
+
+<footer>
+ Made with 💙 for a dedicated Bee Swarm player.
+</footer>
+
+<script>
+function saveStats() {
+ const honey = document.getElementById("honey").value.trim();
+ const hive = document.getElementById("hive").value.trim();
+
+ if (hive && (+hive < 0 || +hive > 100)) {
+   document.getElementById("saveMessage").textContent =
+     "Please enter a valid hive size.";
+   return;
+ }
+
+ try {
+  localStorage.setItem("bss_honey", honey);
+  localStorage.setItem("bss_hive", hive);
+  showStats();
+  document.getElementById("saveMessage").textContent =
+    "Statistics saved on this device!";
+ } catch(e) {
+  document.getElementById("saveMessage").textContent =
+    "Storage unavailable in this browser.";
+ }
+}
+function showStats() {
+ const honey = localStorage.getItem("bss_honey") || "";
+ const hive = localStorage.getItem("bss_hive") || "";
+ document.getElementById("honeyDisplay").textContent = honey || "Not entered";
+ document.getElementById("hiveDisplay").textContent = hive || "Not entered";
+ document.getElementById("honey").value = honey;
+ document.getElementById("hive").value = hive;
+}
+showStats();
+</script>
+</body>
+</html>
