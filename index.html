@@ -441,6 +441,7 @@ function updateProgress() {
 /* Screenshot OCR runs locally in the browser. */
 let scannerImageUrl = null;
 let tesseractPromise = null;
+let tesseractWorkerPromise = null;
 const screenshotInput = document.getElementById("questScreenshot");
 const cameraInput = document.getElementById("cameraCapture");
 const scannerPreview = document.getElementById("scannerPreview");
@@ -459,6 +460,15 @@ function loadOcrLibrary() {
   document.head.appendChild(script);
  });
  return tesseractPromise;
+}
+function getOcrWorker(Tesseract) {
+ if (tesseractWorkerPromise) return tesseractWorkerPromise;
+ tesseractWorkerPromise = Tesseract.createWorker("eng", 1, { logger: message => {
+  if (message.status === "recognizing text" && Number.isFinite(message.progress)) scanStatus.textContent = "Reading screenshot: " + Math.round(message.progress * 100) + "%";
+  else if (message.status === "loading language traineddata") scanStatus.textContent = "Loading English text data…";
+ }});
+ tesseractWorkerPromise = tesseractWorkerPromise.catch(error => { tesseractWorkerPromise = null; throw error; });
+ return tesseractWorkerPromise;
 }
 function handleScannerImageChange(event) {
  const file = event.target.files && event.target.files[0];
@@ -485,7 +495,8 @@ scanButton.addEventListener("click", async () => {
   const sourceImage = new Image();
   sourceImage.src = scannerImageUrl;
   await new Promise((resolve, reject) => { sourceImage.onload = resolve; sourceImage.onerror = reject; });
-  const scale = Math.min(3, Math.max(2, 1800 / Math.max(sourceImage.naturalWidth, sourceImage.naturalHeight)));
+  const longestSide = Math.max(sourceImage.naturalWidth, sourceImage.naturalHeight);
+  const scale = Math.min(1.5, 2000 / longestSide);
   const workCanvas = document.createElement("canvas");
   workCanvas.width = Math.round(sourceImage.naturalWidth * scale);
   workCanvas.height = Math.round(sourceImage.naturalHeight * scale);
@@ -493,10 +504,10 @@ scanButton.addEventListener("click", async () => {
   workContext.filter = "grayscale(1) contrast(1.55) brightness(1.08)";
   workContext.drawImage(sourceImage, 0, 0, workCanvas.width, workCanvas.height);
   workContext.filter = "none";
+  scanStatus.textContent = "Starting the scanner…";
+  const worker = await getOcrWorker(Tesseract);
   scanStatus.textContent = "Reading the screenshot…";
-  const result = await Tesseract.recognize(workCanvas, "eng", { logger: message => {
-   if (message.status === "recognizing text" && Number.isFinite(message.progress)) scanStatus.textContent = "Reading screenshot: " + Math.round(message.progress * 100) + "%";
-  }});
+  const result = await worker.recognize(workCanvas);
   scanText.value = (result.data && result.data.text ? result.data.text : "").trim();
   scanStatus.textContent = scanText.value ? "Scan complete. Please check names and numbers for mistakes." : "No readable text found. Try a clearer screenshot.";
  } catch (error) { scanStatus.textContent = error.message || "The scan could not be completed. Please try again."; }
