@@ -544,7 +544,8 @@ scanButton.addEventListener("click", async () => {
   scanStatus.textContent = "Reading the screenshot…";
   const result = await worker.recognize(workCanvas);
   scanText.value = (result.data && result.data.text ? result.data.text : "").trim();
-  scanStatus.textContent = scanText.value ? "Scan complete. Please check names and numbers for mistakes." : "No readable text found. Try a clearer screenshot.";
+  if (scanText.value) { latestDetectedObjectives = detectQuestObjectives(scanText.value); renderDetectedObjectives(latestDetectedObjectives); }
+  scanStatus.textContent = scanText.value ? "Scan complete. Review the suggested objectives below and correct any OCR mistakes." : "No readable text found. Try a clearer screenshot.";
  } catch (error) { scanStatus.textContent = error.message || "The scan could not be completed. Please try again."; }
  finally { scannerBusy = false; scanButton.disabled = false; }
 });
