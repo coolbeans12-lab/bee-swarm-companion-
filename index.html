@@ -472,7 +472,7 @@ function updateProgress() {
 
 
 /* Local-only developer diagnostics. Never record field contents or image data. */
-const DIAGNOSTIC_VERSION = "2026-12-28-diagnostics-1";
+const DIAGNOSTIC_VERSION = "2026-12-28-diagnostics-2";
 const diagnosticEvents = [];
 const diagnosticStartedAt = Date.now();
 let lastScanDurationMs = null;
@@ -491,12 +491,32 @@ function renderDiagnosticLog() {
   : "No activity recorded yet.";
 }
 document.addEventListener("click", event => {
- const button = event.target.closest("button, label");
+ const button = event.target.closest("button");
  if (!button || button.closest("#developerDiagnostics")) return;
- const id = button.id ? "#" + button.id : "";
- const label = (button.innerText || button.getAttribute("for") || button.getAttribute("aria-label") || "control").trim().replace(/\s+/g, " ").slice(0, 70);
- recordDiagnostic("interaction", (id + " " + label).trim());
+ const section = button.closest("section[id]");
+ const location = button.id ? "#" + button.id : section ? "section#" + section.id + " button" : "button";
+ recordDiagnostic("button press", location);
 }, true);
+document.addEventListener("change", event => {
+ const control = event.target;
+ if (!control || !control.matches("input, select, textarea") || control.closest("#developerDiagnostics")) return;
+ const section = control.closest("section[id]");
+ const location = control.id ? "#" + control.id : section ? "section#" + section.id + " control" : "form control";
+ recordDiagnostic("input changed", location);
+}, true);
+/* Record only app storage key names, never stored values. */
+try {
+ const originalSetItem = Storage.prototype.setItem;
+ Storage.prototype.setItem = function(key, value) {
+  if (this === window.localStorage && String(key).startsWith("bss_")) recordDiagnostic("saved data", String(key));
+  return originalSetItem.call(this, key, value);
+ };
+ const originalRemoveItem = Storage.prototype.removeItem;
+ Storage.prototype.removeItem = function(key) {
+  if (this === window.localStorage && String(key).startsWith("bss_")) recordDiagnostic("removed data", String(key));
+  return originalRemoveItem.call(this, key);
+ };
+} catch (error) { recordDiagnostic("diagnostics notice", "Could not monitor local save events"); }
 window.addEventListener("error", event => recordDiagnostic("javascript error", (event.message || "Unknown error") + (event.filename ? " (" + event.filename.split("/").pop() + ")" : "")));
 window.addEventListener("unhandledrejection", event => {
  const reason = event.reason && event.reason.message ? event.reason.message : "Unhandled async error";
@@ -524,6 +544,10 @@ function runDiagnosticChecks() {
   lastScanDurationMs,
   lastScanResult,
   elements,
+  activitySummary: diagnosticEvents.reduce((summary, item) => {
+   summary[item.type] = (summary[item.type] || 0) + 1;
+   return summary;
+  }, {}),
   recentEvents: diagnosticEvents.slice(-40)
  };
 }
