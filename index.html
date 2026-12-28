@@ -55,6 +55,18 @@ footer{text-align:center;padding:22px;color:var(--muted);font-size:12px}
 .artwork-note{font-size:11px;color:var(--muted);margin:10px 0 0}
 @media(max-width:420px){.npc-art-row{grid-template-columns:repeat(2,minmax(0,1fr))}.bee-art-row{gap:7px}.artwork-chip{padding:6px 8px 6px 6px}.artwork-chip img{width:42px;height:42px}}
 
+
+
+
+
+/* Smart Quest Scanner */
+.scanner-upload{display:block;border:2px dashed #b9d1da;border-radius:15px;padding:18px;text-align:center;background:#f6fafb;cursor:pointer}
+.scanner-upload input{margin:12px 0 0;border:0;background:transparent;padding:0}
+.scanner-preview{display:none;width:100%;max-height:360px;object-fit:contain;margin-top:14px;border-radius:12px;background:#edf3f5}
+.scanner-actions{display:flex;flex-wrap:wrap;gap:9px;margin:12px 0}
+.scanner-actions button{flex:1;min-width:130px}
+#scanStatus{min-height:22px}
+#scanText{min-height:150px;resize:vertical;line-height:1.5}
 </style>
 </head>
 <body>
@@ -166,6 +178,30 @@ footer{text-align:center;padding:22px;color:var(--muted);font-size:12px}
   <div class="progress"><div id="giftedBar"></div></div>
   <div id="beeGroups"></div>
   <p class="muted">Your selections save automatically on this device.</p>
+ </section>
+
+
+ <section class="card" id="smartScanner">
+  <div class="artwork-heading">
+   <img src="assets/npcs/Sciencecloseup.webp" alt="Science Bear" loading="lazy" style="width:54px;height:54px;object-fit:contain">
+   <div><h2>🔎 Smart Quest Scanner</h2><p class="muted" style="margin:3px 0 0">Read quest details from a screenshot.</p></div>
+  </div>
+  <p class="muted">Choose a clear screenshot of your Bee Swarm quest window. The image is processed in this browser and is not uploaded to our website. Check the recognised text carefully before using it to update your tracker.</p>
+  <label class="scanner-upload" for="questScreenshot">
+   <strong>📷 Choose a quest screenshot</strong>
+   <div class="muted">Image files · JPG, PNG or WebP</div>
+   <input id="questScreenshot" type="file" accept="image/*">
+  </label>
+  <img id="scannerPreview" class="scanner-preview" alt="Selected quest screenshot preview">
+  <div class="scanner-actions">
+   <button type="button" class="gold" id="runScan" disabled>Scan screenshot</button>
+   <button type="button" id="clearScan">Clear</button>
+  </div>
+  <p class="muted" id="scanStatus" aria-live="polite">No screenshot selected yet.</p>
+  <label for="scanText"><strong>Recognised quest text</strong></label>
+  <textarea id="scanText" rows="7" placeholder="Recognised text will appear here. You can correct it before saving your notes."></textarea>
+  <div class="scanner-actions"><button type="button" id="saveScan" class="gold">Save scan notes</button></div>
+  <p class="muted">This first version reads text only. It does not yet identify objective progress automatically or change quest totals. Video scanning will be added as a later step.</p>
  </section>
 
  <section class="card">
@@ -396,6 +432,67 @@ function updateProgress() {
    ? "Amazing! All non-Mythic bee types are gifted! 🏆"
    : (total - count) + " gifted bee types still to go!";
 }
+
+
+/* Screenshot OCR runs locally in the browser. */
+let scannerImageUrl = null;
+let tesseractPromise = null;
+const screenshotInput = document.getElementById("questScreenshot");
+const scannerPreview = document.getElementById("scannerPreview");
+const scanButton = document.getElementById("runScan");
+const scanStatus = document.getElementById("scanStatus");
+const scanText = document.getElementById("scanText");
+
+function loadOcrLibrary() {
+ if (window.Tesseract) return Promise.resolve(window.Tesseract);
+ if (tesseractPromise) return tesseractPromise;
+ tesseractPromise = new Promise((resolve, reject) => {
+  const script = document.createElement("script");
+  script.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+  script.onload = () => window.Tesseract ? resolve(window.Tesseract) : reject(new Error("OCR library did not initialise."));
+  script.onerror = () => reject(new Error("Could not load the free OCR library. Check your internet connection and try again."));
+  document.head.appendChild(script);
+ });
+ return tesseractPromise;
+}
+screenshotInput.addEventListener("change", () => {
+ const file = screenshotInput.files && screenshotInput.files[0];
+ if (scannerImageUrl) URL.revokeObjectURL(scannerImageUrl);
+ scannerImageUrl = null;
+ scanText.value = "";
+ if (!file) { scannerPreview.style.display = "none"; scanButton.disabled = true; scanStatus.textContent = "No screenshot selected yet."; return; }
+ if (!file.type.startsWith("image/")) { scanStatus.textContent = "Please choose an image file."; scanButton.disabled = true; return; }
+ scannerImageUrl = URL.createObjectURL(file);
+ scannerPreview.src = scannerImageUrl;
+ scannerPreview.style.display = "block";
+ scanButton.disabled = false;
+ scanStatus.textContent = "Screenshot ready. Tap Scan screenshot when you're ready.";
+});
+scanButton.addEventListener("click", async () => {
+ if (!scannerImageUrl) return;
+ scanButton.disabled = true;
+ scanStatus.textContent = "Loading OCR… The first scan can take a little while on a phone.";
+ try {
+  const Tesseract = await loadOcrLibrary();
+  scanStatus.textContent = "Reading the screenshot…";
+  const result = await Tesseract.recognize(scannerImageUrl, "eng", { logger: message => {
+   if (message.status === "recognizing text" && Number.isFinite(message.progress)) scanStatus.textContent = "Reading screenshot: " + Math.round(message.progress * 100) + "%";
+  }});
+  scanText.value = (result.data && result.data.text ? result.data.text : "").trim();
+  scanStatus.textContent = scanText.value ? "Scan complete. Please check names and numbers for mistakes." : "No readable text found. Try a clearer screenshot.";
+ } catch (error) { scanStatus.textContent = error.message || "The scan could not be completed. Please try again."; }
+ finally { scanButton.disabled = false; }
+});
+document.getElementById("clearScan").addEventListener("click", () => {
+ if (scannerImageUrl) URL.revokeObjectURL(scannerImageUrl);
+ scannerImageUrl = null; screenshotInput.value = ""; scannerPreview.removeAttribute("src"); scannerPreview.style.display = "none";
+ scanText.value = ""; scanButton.disabled = true; scanStatus.textContent = "Scanner cleared.";
+});
+document.getElementById("saveScan").addEventListener("click", () => {
+ try { localStorage.setItem("bss_last_quest_scan_notes", scanText.value); scanStatus.textContent = "Your scan notes have been saved on this device."; }
+ catch (error) { scanStatus.textContent = "Could not save notes in this browser."; }
+});
+try { const previousScan = localStorage.getItem("bss_last_quest_scan_notes"); if (previousScan) scanText.value = previousScan; } catch (error) {}
 
 showStats();
 renderBees();
