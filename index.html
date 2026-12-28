@@ -70,6 +70,11 @@ footer{text-align:center;padding:22px;color:var(--muted);font-size:12px}
 #scanStatus{min-height:22px}
 #scanText{display:block;width:100%;max-width:100%;min-width:0;min-height:190px;resize:vertical;line-height:1.5;padding:13px;border:1px solid #cbd9df;border-radius:12px;font:inherit;color:var(--ink);background:#fbfdfe}#scanText:focus{outline:3px solid rgba(83,151,180,.16);border-color:#75abc1}label[for="scanText"]{display:block;margin:14px 0 8px;color:var(--navy)}
 #detectedQuestList{display:grid;gap:10px;margin-top:12px}.detected-objective{padding:13px;border:1px solid #e1eaed;border-radius:13px;background:#f7fafb}.detected-objective strong{display:block;color:var(--navy);line-height:1.4}.detected-meta{margin-top:6px;font-size:12px;color:var(--muted)}.detected-status{display:inline-block;margin-top:7px;padding:4px 8px;border-radius:20px;background:#edf2f4;color:#536b78;font-size:11px;font-weight:800}.detected-status.complete{background:#e3f5e8;color:#287445}.detected-status.progress{background:#fff2d6;color:#8a5b0b}.detected-status.review{background:#eaf2fa;color:#315f83}
+/* Local developer diagnostics */
+#diagnosticsLog{max-height:150px;overflow:auto;padding:10px;border-radius:10px;background:#f4f8fa;font-size:12px;color:#526875}
+.diagnostic-actions{display:flex;gap:9px;flex-wrap:wrap}.diagnostic-actions button{flex:1;min-width:150px}
+.diag-status{font-size:13px;color:var(--muted);margin:8px 0}
+
 </style>
 </head>
 <body>
@@ -183,6 +188,23 @@ footer{text-align:center;padding:22px;color:var(--muted);font-size:12px}
   <p class="muted">Your selections save automatically on this device.</p>
  </section>
 
+
+ <section class="card" id="developerDiagnostics">
+  <div class="artwork-heading">
+   <div style="font-size:38px">🛠️</div>
+   <div><h2>Developer Diagnostics</h2><p class="muted" style="margin:3px 0 0">Help us troubleshoot without screenshots.</p></div>
+  </div>
+  <p class="muted">This report stays on your device until you choose to copy and share it. It includes feature checks, recent button activity, scan timings and technical errors. It never includes screenshots, recognised quest text, passwords or Roblox account details.</p>
+  <p class="diag-status" id="diagnosticStatus" aria-live="polite">Diagnostics are recording locally on this device.</p>
+  <div class="diagnostic-actions">
+   <button type="button" class="gold" id="copyDiagnostics">📋 Copy diagnostic report</button>
+   <button type="button" id="clearDiagnostics">Clear activity log</button>
+  </div>
+  <details style="margin-top:12px">
+   <summary style="cursor:pointer;font-weight:750;color:var(--navy)">View recent activity</summary>
+   <div id="diagnosticsLog" style="margin-top:9px">No activity recorded yet.</div>
+  </details>
+ </section>
 
  <section class="card" id="smartScanner">
   <div class="artwork-heading">
@@ -449,6 +471,87 @@ function updateProgress() {
 }
 
 
+/* Local-only developer diagnostics. Never record field contents or image data. */
+const DIAGNOSTIC_VERSION = "2026-12-28-diagnostics-1";
+const diagnosticEvents = [];
+const diagnosticStartedAt = Date.now();
+let lastScanDurationMs = null;
+let lastScanResult = "Not run";
+function recordDiagnostic(type, detail) {
+ const safeDetail = String(detail || "").replace(/[\r\n]+/g, " ").slice(0, 150);
+ diagnosticEvents.push({ at: new Date().toISOString(), type, detail: safeDetail });
+ if (diagnosticEvents.length > 60) diagnosticEvents.shift();
+ renderDiagnosticLog();
+}
+function renderDiagnosticLog() {
+ const target = document.getElementById("diagnosticsLog");
+ if (!target) return;
+ target.textContent = diagnosticEvents.length
+  ? diagnosticEvents.slice(-12).map(item => new Date(item.at).toLocaleTimeString() + " · " + item.type + " · " + item.detail).join("\n")
+  : "No activity recorded yet.";
+}
+document.addEventListener("click", event => {
+ const button = event.target.closest("button, label");
+ if (!button || button.closest("#developerDiagnostics")) return;
+ const id = button.id ? "#" + button.id : "";
+ const label = (button.innerText || button.getAttribute("for") || button.getAttribute("aria-label") || "control").trim().replace(/\s+/g, " ").slice(0, 70);
+ recordDiagnostic("interaction", (id + " " + label).trim());
+}, true);
+window.addEventListener("error", event => recordDiagnostic("javascript error", (event.message || "Unknown error") + (event.filename ? " (" + event.filename.split("/").pop() + ")" : "")));
+window.addEventListener("unhandledrejection", event => {
+ const reason = event.reason && event.reason.message ? event.reason.message : "Unhandled async error";
+ recordDiagnostic("async error", reason);
+});
+function runDiagnosticChecks() {
+ const ids = ["smartScanner","questScreenshot","cameraCapture","scannerPreview","runScan","scanText","analyseQuestText","detectedQuestResults","developerDiagnostics"];
+ const elements = Object.fromEntries(ids.map(id => [id, !!document.getElementById(id)]));
+ let storageAvailable = false;
+ try { const key = "__bss_diag_test"; localStorage.setItem(key,"1"); localStorage.removeItem(key); storageAvailable = true; } catch (error) {}
+ return {
+  page: location.pathname,
+  appVersion: DIAGNOSTIC_VERSION,
+  loadedAt: new Date(diagnosticStartedAt).toISOString(),
+  reportCreatedAt: new Date().toISOString(),
+  browser: navigator.userAgent,
+  platform: navigator.platform || "unknown",
+  screen: window.screen ? window.screen.width + "x" + window.screen.height : "unknown",
+  viewport: window.innerWidth + "x" + window.innerHeight,
+  online: navigator.onLine,
+  storageAvailable,
+  cameraCaptureInputSupported: !!(document.getElementById("cameraCapture") && "capture" in document.getElementById("cameraCapture")),
+  tesseractLibraryLoaded: !!window.Tesseract,
+  ocrWorkerReady: !!tesseractWorkerPromise && !scannerBusy,
+  lastScanDurationMs,
+  lastScanResult,
+  elements,
+  recentEvents: diagnosticEvents.slice(-40)
+ };
+}
+document.getElementById("copyDiagnostics").addEventListener("click", async () => {
+ const report = JSON.stringify(runDiagnosticChecks(), null, 2);
+ const status = document.getElementById("diagnosticStatus");
+ try {
+  if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(report);
+  else {
+   const field = document.createElement("textarea");
+   field.value = report; field.style.position = "fixed"; field.style.opacity = "0";
+   document.body.appendChild(field); field.select();
+   const copied = document.execCommand("copy"); field.remove();
+   if (!copied) throw new Error("Copy is not supported by this browser.");
+  }
+  status.textContent = "Diagnostic report copied. Paste it into your ChatGPT conversation when ready.";
+  recordDiagnostic("diagnostics", "Report copied by user");
+ } catch (error) {
+  status.textContent = "Could not copy automatically. " + error.message;
+  recordDiagnostic("diagnostics error", error.message);
+ }
+});
+document.getElementById("clearDiagnostics").addEventListener("click", () => {
+ diagnosticEvents.length = 0;
+ renderDiagnosticLog();
+ document.getElementById("diagnosticStatus").textContent = "Local activity log cleared.";
+});
+
 /* Screenshot OCR runs locally in the browser. */
 let scannerImageUrl = null;
 let tesseractPromise = null;
@@ -525,6 +628,7 @@ scanButton.addEventListener("click", async () => {
  scanButton.disabled = true;
  scanStatus.textContent = "Loading OCR… The first scan can take a little while on a phone.";
  try {
+  const scanStartedAt = Date.now();
   const Tesseract = await loadOcrLibrary();
   scanStatus.textContent = "Preparing image for clearer text…";
   const sourceImage = new Image();
@@ -545,8 +649,15 @@ scanButton.addEventListener("click", async () => {
   const result = await worker.recognize(workCanvas);
   scanText.value = (result.data && result.data.text ? result.data.text : "").trim();
   if (scanText.value) { latestDetectedObjectives = detectQuestObjectives(scanText.value); renderDetectedObjectives(latestDetectedObjectives); }
+  lastScanDurationMs = Date.now() - scanStartedAt;
+  lastScanResult = scanText.value ? "Text detected" : "No readable text";
+  recordDiagnostic("scan complete", lastScanResult + " in " + (lastScanDurationMs / 1000).toFixed(1) + "s");
   scanStatus.textContent = scanText.value ? "Scan complete. Review the suggested objectives below and correct any OCR mistakes." : "No readable text found. Try a clearer screenshot.";
- } catch (error) { scanStatus.textContent = error.message || "The scan could not be completed. Please try again."; }
+ } catch (error) {
+  lastScanDurationMs = null; lastScanResult = "Error: " + (error.message || "unknown");
+  recordDiagnostic("scan failed", error.message || "Unknown scan error");
+  scanStatus.textContent = error.message || "The scan could not be completed. Please try again.";
+ }
  finally { scannerBusy = false; scanButton.disabled = false; }
 });
 document.getElementById("clearScan").addEventListener("click", () => {
