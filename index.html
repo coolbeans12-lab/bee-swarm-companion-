@@ -88,6 +88,14 @@ button.gold { background:var(--gold); color:var(--navy); }
   width:0%;
   transition:width .2s;
 }
+.adjustment { margin-top:18px; padding-top:15px; border-top:1px solid #e5eef2; }
+.adjustment-heading { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; }
+.button-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:7px; }
+.button-grid button { padding:10px 3px; font-size:13px; }
+.inline-input { display:flex; align-items:center; gap:8px; }
+.inline-input input { min-width:0; margin:7px 0 12px; }
+.inline-input button { flex-shrink:0; }
+@media(max-width:420px) { .button-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 .bee-group { margin-top:20px; }
 .bee-group h3 {
   font-size:16px;
@@ -157,13 +165,51 @@ footer {
  </section>
 
  <section class="card">
-  <h2>🐝 Update your hive information</h2>
-  <label for="honey">Honey balance</label>
-  <input id="honey" placeholder="Example: 3.7 billion">
-  <label for="hive">Number of bees</label>
-  <input id="hive" type="number" min="0" max="100" placeholder="Example: 50">
-  <button class="gold" onclick="saveStats()">Save statistics</button>
-  <p class="muted" id="saveMessage">Your entries are stored locally in this browser.</p>
+  <h2>🍯 Adjust your statistics</h2>
+  <p class="muted">Use the quick buttons to update your totals. Changes save automatically on this device.</p>
+
+  <div class="adjustment">
+   <div class="adjustment-heading">
+    <strong>Honey balance</strong>
+    <span id="honeyExact" class="muted">0 billion</span>
+   </div>
+   <div class="button-grid">
+    <button type="button" onclick="adjustHoney(-100)">−100B</button>
+    <button type="button" onclick="adjustHoney(-50)">−50B</button>
+    <button type="button" onclick="adjustHoney(-25)">−25B</button>
+    <button type="button" onclick="adjustHoney(-10)">−10B</button>
+    <button type="button" onclick="adjustHoney(-5)">−5B</button>
+    <button type="button" class="gold" onclick="adjustHoney(5)">+5B</button>
+    <button type="button" class="gold" onclick="adjustHoney(10)">+10B</button>
+    <button type="button" class="gold" onclick="adjustHoney(25)">+25B</button>
+    <button type="button" class="gold" onclick="adjustHoney(50)">+50B</button>
+    <button type="button" class="gold" onclick="adjustHoney(100)">+100B</button>
+   </div>
+   <label for="customHoney">Custom adjustment (billions)</label>
+   <div class="inline-input">
+    <input id="customHoney" type="number" min="0" step="0.01" placeholder="e.g. 2.5">
+    <button type="button" onclick="applyCustomHoney()">Apply</button>
+   </div>
+   <label for="setHoney">Set exact honey balance (billions)</label>
+   <div class="inline-input">
+    <input id="setHoney" type="number" min="0" step="0.01" placeholder="Correct your balance">
+    <button type="button" class="gold" onclick="setExactHoney()">Set</button>
+   </div>
+  </div>
+
+  <div class="adjustment">
+   <div class="adjustment-heading">
+    <strong>Number of bees</strong>
+    <span id="hiveExact" class="muted">Not entered</span>
+   </div>
+   <div class="inline-input">
+    <button type="button" onclick="adjustHive(-1)" aria-label="Remove one bee">−</button>
+    <input id="hive" type="number" min="0" max="100" step="1" placeholder="Enter hive size">
+    <button type="button" class="gold" onclick="adjustHive(1)" aria-label="Add one bee">+</button>
+   </div>
+   <button type="button" onclick="saveHive()" class="gold">Save hive size</button>
+  </div>
+  <p class="muted" id="saveMessage" aria-live="polite">Your entries are stored locally in this browser.</p>
  </section>
 
  <section class="card">
@@ -210,33 +256,110 @@ footer {
 <footer>Made with 💙 for a dedicated Bee Swarm player.</footer>
 
 <script>
-function saveStats() {
- const honey = document.getElementById("honey").value.trim();
- const hive = document.getElementById("hive").value.trim();
+let honeyBillions = 0;
 
- if (hive && (+hive < 0 || +hive > 100)) {
-  document.getElementById("saveMessage").textContent =
-   "Please enter a valid hive size.";
-  return;
- }
+function parseHoneyBillions(value) {
+ const match = String(value).trim().toLowerCase().replace(/,/g, "").match(/^([0-9]*\.?[0-9]+)\s*(k|m|b|t|q|thousand|million|billion|trillion)?$/);
+ if (!match) return null;
+ const amount = Number(match[1]);
+ const unit = match[2] || "b";
+ const multipliers = {
+  k: 0.000001, thousand: 0.000001,
+  m: 0.001, million: 0.001,
+  b: 1, billion: 1,
+  t: 1000, trillion: 1000,
+  q: 1000000
+ };
+ return Number.isFinite(amount) ? amount * multipliers[unit] : null;
+}
+
+function formatHoney() {
+ const rounded = Math.round(honeyBillions);
+ return rounded.toLocaleString() + " billion";
+}
+
+function saveHoney() {
  try {
-  localStorage.setItem("bss_honey", honey);
-  localStorage.setItem("bss_hive", hive);
-  showStats();
-  document.getElementById("saveMessage").textContent =
-   "Statistics saved on this device!";
+  localStorage.setItem("bss_honey_billions", String(honeyBillions));
+  localStorage.setItem("bss_honey", formatHoney());
+  document.getElementById("honeyDisplay").textContent = formatHoney();
+  document.getElementById("honeyExact").textContent = honeyBillions.toLocaleString(undefined, {maximumFractionDigits:2}) + " billion exact";
+  document.getElementById("saveMessage").textContent = "Honey balance saved automatically!";
  } catch(e) {
-  document.getElementById("saveMessage").textContent =
-   "Storage unavailable in this browser.";
+  document.getElementById("saveMessage").textContent = "Storage unavailable in this browser.";
  }
 }
 
+function adjustHoney(amount) {
+ honeyBillions = Math.max(0, honeyBillions + amount);
+ saveHoney();
+}
+
+function applyCustomHoney() {
+ const input = document.getElementById("customHoney");
+ const amount = Number(input.value);
+ if (input.value.trim() === "" || !Number.isFinite(amount) || amount <= 0) {
+  document.getElementById("saveMessage").textContent = "Enter a custom amount greater than zero (in billions).";
+  return;
+ }
+ honeyBillions = Math.max(0, honeyBillions + amount);
+ input.value = "";
+ saveHoney();
+}
+
+function setExactHoney() {
+ const input = document.getElementById("setHoney");
+ const amount = Number(input.value);
+ if (input.value.trim() === "" || !Number.isFinite(amount) || amount < 0) {
+  document.getElementById("saveMessage").textContent = "Enter a valid honey balance in billions.";
+  return;
+ }
+ honeyBillions = amount;
+ input.value = "";
+ saveHoney();
+}
+
+function saveHive() {
+ const input = document.getElementById("hive");
+ const value = input.value.trim();
+ if (value === "" || !Number.isInteger(Number(value)) || Number(value) < 0 || Number(value) > 100) {
+  document.getElementById("saveMessage").textContent = "Please enter a whole-number hive size from 0 to 100.";
+  return;
+ }
+ try {
+  localStorage.setItem("bss_hive", value);
+  showStats();
+  document.getElementById("saveMessage").textContent = "Hive size saved!";
+ } catch(e) {
+  document.getElementById("saveMessage").textContent = "Storage unavailable in this browser.";
+ }
+}
+
+function adjustHive(amount) {
+ const input = document.getElementById("hive");
+ const current = input.value.trim() === "" ? 0 : Number(input.value);
+ if (!Number.isInteger(current) || current < 0 || current > 100) {
+  document.getElementById("saveMessage").textContent = "Enter a valid hive size first.";
+  return;
+ }
+ input.value = Math.max(0, Math.min(100, current + amount));
+ saveHive();
+}
+
 function showStats() {
- const honey = localStorage.getItem("bss_honey") || "";
+ const storedHoney = localStorage.getItem("bss_honey_billions");
+ if (storedHoney !== null && Number.isFinite(Number(storedHoney))) {
+  honeyBillions = Math.max(0, Number(storedHoney));
+ } else {
+  const oldHoney = localStorage.getItem("bss_honey") || "";
+  const parsed = parseHoneyBillions(oldHoney);
+  honeyBillions = parsed === null ? 0 : Math.max(0, parsed);
+ }
  const hive = localStorage.getItem("bss_hive") || "";
- document.getElementById("honeyDisplay").textContent = honey || "Not entered";
+ document.getElementById("honeyDisplay").textContent = formatHoney();
+ document.getElementById("honeyExact").textContent = honeyBillions.toLocaleString(undefined, {maximumFractionDigits:2}) + " billion exact";
  document.getElementById("hiveDisplay").textContent = hive || "Not entered";
- document.getElementById("honey").value = honey;
+ document.getElementById("hiveExact").textContent = hive ? hive + " bees" : "Not entered";
  document.getElementById("hive").value = hive;
 }
 
