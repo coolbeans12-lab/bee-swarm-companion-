@@ -442,6 +442,8 @@ function updateProgress() {
 let scannerImageUrl = null;
 let tesseractPromise = null;
 let tesseractWorkerPromise = null;
+let scannerBusy = false;
+let scannerWarmupStarted = false;
 const screenshotInput = document.getElementById("questScreenshot");
 const cameraInput = document.getElementById("cameraCapture");
 const scannerPreview = document.getElementById("scannerPreview");
@@ -464,11 +466,33 @@ function loadOcrLibrary() {
 function getOcrWorker(Tesseract) {
  if (tesseractWorkerPromise) return tesseractWorkerPromise;
  tesseractWorkerPromise = Tesseract.createWorker("eng", 1, { logger: message => {
+  if (!scannerBusy) return;
   if (message.status === "recognizing text" && Number.isFinite(message.progress)) scanStatus.textContent = "Reading screenshot: " + Math.round(message.progress * 100) + "%";
   else if (message.status === "loading language traineddata") scanStatus.textContent = "Loading English text data…";
  }});
  tesseractWorkerPromise = tesseractWorkerPromise.catch(error => { tesseractWorkerPromise = null; throw error; });
  return tesseractWorkerPromise;
+}
+function warmUpScanner() {
+ if (scannerWarmupStarted) return;
+ scannerWarmupStarted = true;
+ scanStatus.textContent = "Getting the scanner ready in the background…";
+ loadOcrLibrary()
+  .then(Tesseract => getOcrWorker(Tesseract))
+  .then(() => { if (!scannerImageUrl && !scannerBusy) scanStatus.textContent = "Scanner ready. Choose or take a quest photo."; })
+  .catch(() => { scannerWarmupStarted = false; if (!scannerImageUrl) scanStatus.textContent = "Scanner will load when you start your first scan."; });
+}
+const scannerSection = document.getElementById("smartScanner");
+if ("IntersectionObserver" in window) {
+ const scannerObserver = new IntersectionObserver(entries => {
+  if (entries.some(entry => entry.isIntersecting)) {
+   warmUpScanner();
+   scannerObserver.disconnect();
+  }
+ }, { rootMargin: "800px 0px" });
+ scannerObserver.observe(scannerSection);
+} else {
+ window.addEventListener("load", warmUpScanner, { once: true });
 }
 function handleScannerImageChange(event) {
  const file = event.target.files && event.target.files[0];
@@ -511,7 +535,7 @@ scanButton.addEventListener("click", async () => {
   scanText.value = (result.data && result.data.text ? result.data.text : "").trim();
   scanStatus.textContent = scanText.value ? "Scan complete. Please check names and numbers for mistakes." : "No readable text found. Try a clearer screenshot.";
  } catch (error) { scanStatus.textContent = error.message || "The scan could not be completed. Please try again."; }
- finally { scanButton.disabled = false; }
+ finally { scannerBusy = false; scanButton.disabled = false; }
 });
 document.getElementById("clearScan").addEventListener("click", () => {
  if (scannerImageUrl) URL.revokeObjectURL(scannerImageUrl);
