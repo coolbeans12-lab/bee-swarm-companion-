@@ -69,6 +69,7 @@ footer{text-align:center;padding:22px;color:var(--muted);font-size:12px}
 .scanner-actions button{flex:1;min-width:130px}
 #scanStatus{min-height:22px}
 #scanText{display:block;width:100%;max-width:100%;min-width:0;min-height:190px;resize:vertical;line-height:1.5;padding:13px;border:1px solid #cbd9df;border-radius:12px;font:inherit;color:var(--ink);background:#fbfdfe}#scanText:focus{outline:3px solid rgba(83,151,180,.16);border-color:#75abc1}label[for="scanText"]{display:block;margin:14px 0 8px;color:var(--navy)}
+#detectedQuestList{display:grid;gap:10px;margin-top:12px}.detected-objective{padding:13px;border:1px solid #e1eaed;border-radius:13px;background:#f7fafb}.detected-objective strong{display:block;color:var(--navy);line-height:1.4}.detected-meta{margin-top:6px;font-size:12px;color:var(--muted)}.detected-status{display:inline-block;margin-top:7px;padding:4px 8px;border-radius:20px;background:#edf2f4;color:#536b78;font-size:11px;font-weight:800}.detected-status.complete{background:#e3f5e8;color:#287445}.detected-status.progress{background:#fff2d6;color:#8a5b0b}.detected-status.review{background:#eaf2fa;color:#315f83}
 </style>
 </head>
 <body>
@@ -203,9 +204,19 @@ footer{text-align:center;padding:22px;color:var(--muted);font-size:12px}
   </div>
   <p class="muted" id="scanStatus" aria-live="polite">No screenshot selected yet.</p>
   <label for="scanText"><strong>Recognised quest text</strong></label>
-  <textarea id="scanText" rows="7" placeholder="Recognised text will appear here. You can correct it before saving your notes."></textarea>
-  <div class="scanner-actions"><button type="button" id="saveScan" class="gold">Save scan notes</button></div>
-  <p class="muted">This first version reads text only. It does not yet identify objective progress automatically or change quest totals. Video scanning will be added as a later step.</p>
+  <textarea id="scanText" rows="7" placeholder="Recognised text will appear here. You can correct it before analysing."></textarea>
+  <div class="scanner-actions">
+   <button type="button" id="analyseQuestText" class="gold">🔎 Detect quest objectives</button>
+   <button type="button" id="saveScan">Save scan notes</button>
+  </div>
+  <div id="detectedQuestResults" aria-live="polite" style="display:none">
+   <h3 style="color:var(--navy);margin:18px 0 6px">Detected objectives</h3>
+   <p class="muted" id="detectedQuestSummary">Check each result carefully.</p>
+   <div id="detectedQuestList"></div>
+   <p class="muted">These are suggestions from text recognition. Check them against your game before using them. Nothing is added to your quest tracker automatically.</p>
+   <button type="button" id="confirmQuestDetection" class="gold" style="width:100%;margin-top:10px">Confirm and save detected objectives</button>
+  </div>
+  <p class="muted">Objective detection is experimental. Review the text and confirm every result. Video scanning and automatic tracker updates are not included yet.</p>
  </section>
 
  <section class="card">
@@ -541,6 +552,67 @@ document.getElementById("clearScan").addEventListener("click", () => {
  if (scannerImageUrl) URL.revokeObjectURL(scannerImageUrl);
  scannerImageUrl = null; screenshotInput.value = ""; cameraInput.value = ""; scannerPreview.removeAttribute("src"); scannerPreview.style.display = "none";
  scanText.value = ""; scanButton.disabled = true; scanStatus.textContent = "Scanner cleared.";
+});
+function detectQuestObjectives(rawText) {
+ const lines = rawText.split(/\n+/).map(line => line.replace(/[|_]+/g, " ").replace(/\s+/g, " ").trim()).filter(Boolean);
+ const startPattern = /\b(collect|gather|donate|use|defeat|feed|make|craft|find|discover|complete|earn|get|convert|pollinate|hatch|gift|talk to|visit|activate|purchase|buy)\b/i;
+ const chunks = [];
+ for (let i = 0; i < lines.length; i++) {
+  if (!startPattern.test(lines[i])) continue;
+  let chunk = lines[i];
+  let j = i + 1;
+  while (j < lines.length && j <= i + 2 && !startPattern.test(lines[j]) && chunk.length < 230) {
+   chunk += " " + lines[j];
+   j++;
+  }
+  chunk = chunk.replace(/\s+/g, " ").trim();
+  if (chunk.length >= 12 && !chunks.some(item => item.toLowerCase() === chunk.toLowerCase())) chunks.push(chunk);
+ }
+ return chunks.slice(0, 30).map(text => {
+  const fraction = text.match(/([\d][\d,\.\s]{2,})\s*\/\s*([\d][\d,\.\s]{2,})/);
+  const toNumber = value => Number(value.replace(/[^\d]/g, ""));
+  let current = null, target = null;
+  if (fraction) { current = toNumber(fraction[1]); target = toNumber(fraction[2]); }
+  const complete = /\bcomplete[!\s.]*$/i.test(text) || (target > 0 && current >= target);
+  const hasProgress = current !== null && target > 0;
+  return { text, current, target, complete, hasProgress };
+ });
+}
+function renderDetectedObjectives(items) {
+ const panel = document.getElementById("detectedQuestResults");
+ const list = document.getElementById("detectedQuestList");
+ const summary = document.getElementById("detectedQuestSummary");
+ panel.style.display = "block";
+ list.replaceChildren();
+ summary.textContent = items.length ? items.length + " possible objective" + (items.length === 1 ? "" : "s") + " found. Please review the wording and progress." : "No clear objective lines found. Try correcting the recognised text and scan again.";
+ items.forEach((item, index) => {
+  const card = document.createElement("div");
+  card.className = "detected-objective";
+  const title = document.createElement("strong");
+  title.textContent = (index + 1) + ". " + item.text;
+  card.appendChild(title);
+  const meta = document.createElement("div");
+  meta.className = "detected-meta";
+  if (item.hasProgress) meta.textContent = item.current.toLocaleString("en-GB") + " / " + item.target.toLocaleString("en-GB");
+  else meta.textContent = "Progress not confidently detected";
+  card.appendChild(meta);
+  const status = document.createElement("span");
+  status.className = "detected-status " + (item.complete ? "complete" : item.hasProgress ? "progress" : "review");
+  status.textContent = item.complete ? "Looks complete — verify" : item.hasProgress ? "In progress — verify" : "Needs review";
+  card.appendChild(status);
+  list.appendChild(card);
+ });
+}
+let latestDetectedObjectives = [];
+document.getElementById("analyseQuestText").addEventListener("click", () => {
+ latestDetectedObjectives = detectQuestObjectives(scanText.value);
+ renderDetectedObjectives(latestDetectedObjectives);
+});
+document.getElementById("confirmQuestDetection").addEventListener("click", () => {
+ try {
+  localStorage.setItem("bss_detected_quest_objectives", JSON.stringify(latestDetectedObjectives));
+  scanStatus.textContent = "Detected objectives saved on this device. Your tracker totals have not been changed.";
+ } catch (error) { scanStatus.textContent = "Could not save detected objectives in this browser."; }
 });
 document.getElementById("saveScan").addEventListener("click", () => {
  try { localStorage.setItem("bss_last_quest_scan_notes", scanText.value); scanStatus.textContent = "Your scan notes have been saved on this device."; }
