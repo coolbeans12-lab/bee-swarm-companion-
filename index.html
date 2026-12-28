@@ -68,7 +68,7 @@ footer{text-align:center;padding:22px;color:var(--muted);font-size:12px}
 .scanner-actions{display:flex;flex-wrap:wrap;gap:9px;margin:12px 0}
 .scanner-actions button{flex:1;min-width:130px}
 #scanStatus{min-height:22px}
-#scanText{min-height:150px;resize:vertical;line-height:1.5}
+#scanText{display:block;width:100%;max-width:100%;min-width:0;min-height:190px;resize:vertical;line-height:1.5;padding:13px;border:1px solid #cbd9df;border-radius:12px;font:inherit;color:var(--ink);background:#fbfdfe}#scanText:focus{outline:3px solid rgba(83,151,180,.16);border-color:#75abc1}label[for="scanText"]{display:block;margin:14px 0 8px;color:var(--navy)}
 </style>
 </head>
 <body>
@@ -481,8 +481,20 @@ scanButton.addEventListener("click", async () => {
  scanStatus.textContent = "Loading OCR… The first scan can take a little while on a phone.";
  try {
   const Tesseract = await loadOcrLibrary();
+  scanStatus.textContent = "Preparing image for clearer text…";
+  const sourceImage = new Image();
+  sourceImage.src = scannerImageUrl;
+  await new Promise((resolve, reject) => { sourceImage.onload = resolve; sourceImage.onerror = reject; });
+  const scale = Math.min(3, Math.max(2, 1800 / Math.max(sourceImage.naturalWidth, sourceImage.naturalHeight)));
+  const workCanvas = document.createElement("canvas");
+  workCanvas.width = Math.round(sourceImage.naturalWidth * scale);
+  workCanvas.height = Math.round(sourceImage.naturalHeight * scale);
+  const workContext = workCanvas.getContext("2d", { willReadFrequently: true });
+  workContext.filter = "grayscale(1) contrast(1.55) brightness(1.08)";
+  workContext.drawImage(sourceImage, 0, 0, workCanvas.width, workCanvas.height);
+  workContext.filter = "none";
   scanStatus.textContent = "Reading the screenshot…";
-  const result = await Tesseract.recognize(scannerImageUrl, "eng", { logger: message => {
+  const result = await Tesseract.recognize(workCanvas, "eng", { logger: message => {
    if (message.status === "recognizing text" && Number.isFinite(message.progress)) scanStatus.textContent = "Reading screenshot: " + Math.round(message.progress * 100) + "%";
   }});
   scanText.value = (result.data && result.data.text ? result.data.text : "").trim();
